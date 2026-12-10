@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amer Karim Study Log Analytics - weekly totals, streaks and balance</title>
+<meta name="description" content="A study log in SQLite, queried from the shell: weekly totals per subject with weeks starting Saturday, streaks, neglected subjects and time balance. Every number below comes from the tool.">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 32px 20px 60px; background: #0d1117; color: #c9d1d9;
+         font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 940px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 8px; color: #e6edf3; }
+  h2 { font-size: 18px; margin: 34px 0 10px; color: #58a6ff; font-weight: 600; }
+  p { margin: 8px 0; }
+  .ar { direction: rtl; text-align: right; color: #8b949e; font-size: 15px; }
+  .cards { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+  .card { flex: 1 1 180px; background: #161b22; border: 1px solid #21262d; border-radius: 8px; padding: 14px 16px; }
+  .card .k { color: #8b949e; font-size: 13px; }
+  .card .v { font-size: 24px; color: #e6edf3; font-variant-numeric: tabular-nums; }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #21262d; }
+  th { color: #8b949e; font-weight: 500; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; background: #1f6feb; border-radius: 4px; }
+  .barwrap { background: #161b22; border-radius: 4px; width: 100%; max-width: 260px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: #8b949e; }
+  footer { margin-top: 40px; font-size: 14px; color: #6e7681; }
+  a { color: #58a6ff; }
+  .empty { color: #8b949e; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Amer Karim Study Log Analytics</h1>
+  <p>A study log kept in SQLite and queried from the shell. Weeks start Saturday, the Egyptian school week. Every number on this page was produced by the tool from a seeded log.</p>
+  <p class="ar">سجل مذاكرة في SQLite يُستعلم عنه من الطرفية: إجمالي أسبوعي لكل مادة والأسبوع يبدأ السبت، وسلاسل الأيام، والمواد المهملة، وتوزيع الوقت.</p>
+
+  <div class="cards">
+    <div class="card"><div class="k">current streak</div><div class="v" id="streak">-</div></div>
+    <div class="card"><div class="k">longest streak</div><div class="v" id="best">-</div></div>
+    <div class="card"><div class="k">minutes in window</div><div class="v" id="total">-</div></div>
+    <div class="card"><div class="k">subjects tracked</div><div class="v" id="subjects">-</div></div>
+  </div>
+
+  <h2>Weekly totals per subject</h2>
+  <table>
+    <thead><tr><th>week starting</th><th>subject</th><th>minutes</th><th>week total</th></tr></thead>
+    <tbody id="report-rows"></tbody>
+  </table>
+
+  <h2>Where the time went</h2>
+  <p class="empty" id="window"></p>
+  <table>
+    <thead><tr><th>subject</th><th>minutes</th><th>share</th><th></th></tr></thead>
+    <tbody id="balance-rows"></tbody>
+  </table>
+
+  <h2>Neglected</h2>
+  <table>
+    <thead><tr><th>subject</th><th>last session</th><th>days ago</th><th>minutes so far</th></tr></thead>
+    <tbody id="neglected-rows"></tbody>
+  </table>
+
+  <footer>
+    MIT licensed. Source, tests and CI: <a href="https://github.com/amerkarim114-hab/Amer-Karim-Study-Log-Analytics">Amer-Karim-Study-Log-Analytics</a>.
+    Built by Amer Karim.
+  </footer>
+</main>
+<script id="data" type="application/json">{
+ "balance": [
+  {
+   "minutes": 255,
+   "share": 40.8,
+   "subject": "physics"
+  },
+  {
+   "minutes": 225,
+   "share": 36.0,
+   "subject": "maths"
+  },
+  {
+   "minutes": 85,
+   "share": 13.6,
+   "subject": "further-maths"
+  },
+  {
+   "minutes": 60,
+   "share": 9.6,
+   "subject": "chemistry"
+  }
+ ],
+ "balance_window": {
+  "from": "2026-12-01",
+  "to": "2026-12-14",
+  "total_minutes": 625
+ },
+ "neglected": [
+  {
+   "days_ago": 4,
+   "last_day": "2026-12-10",
+   "subject": "chemistry",
+   "total_minutes": 60
+  }
+ ],
+ "report": [
+  {
+   "minutes": 35,
+   "subject": "further-maths",
+   "week_start": "2026-12-12",
+   "week_total": 165
+  },
+  {
+   "minutes": 90,
+   "subject": "maths",
+   "week_start": "2026-12-12",
+   "week_total": 165
+  },
+  {
+   "minutes": 40,
+   "subject": "physics",
+   "week_start": "2026-12-12",
+   "week_total": 165
+  },
+  {
+   "minutes": 60,
+   "subject": "chemistry",
+   "week_start": "2026-12-05",
+   "week_total": 460
+  },
+  {
+   "minutes": 50,
+   "subject": "further-maths",
+   "week_start": "2026-12-05",
+   "week_total": 460
+  },
+  {
+   "minutes": 135,
+   "subject": "maths",
+   "week_start": "2026-12-05",
+   "week_total": 460
+  },
+  {
+   "minutes": 215,
+   "subject": "physics",
+   "week_start": "2026-12-05",
+   "week_total": 460
+  }
+ ],
+ "streak": {
+  "as_of": "2026-12-14",
+  "current_start": "2026-12-05",
+  "current_streak": 9,
+  "days_since_last": 1,
+  "last_day": "2026-12-13",
+  "longest_span": "2026-12-05..2026-12-13",
+  "longest_streak": 9,
+  "ok": true,
+  "study_days": 9
+ },
+ "top": [
+  {
+   "last_day": "2026-12-12",
+   "minutes": 255,
+   "sessions": 6,
+   "subject": "physics"
+  },
+  {
+   "last_day": "2026-12-13",
+   "minutes": 225,
+   "sessions": 5,
+   "subject": "maths"
+  },
+  {
+   "last_day": "2026-12-13",
+   "minutes": 85,
+   "sessions": 3,
+   "subject": "further-maths"
+  },
+  {
+   "last_day": "2026-12-10",
+   "minutes": 60,
+   "sessions": 2,
+   "subject": "chemistry"
+  }
+ ]
+}</script>
+<script>
+const D = JSON.parse(document.getElementById("data").textContent);
+const s = D.streak || {};
+document.getElementById("streak").textContent = (s.current_streak || 0) + " days";
+document.getElementById("best").textContent = (s.longest_streak || 0) + " days";
+document.getElementById("total").textContent = ((D.balance_window || {}).total_minutes || 0) + " min";
+document.getElementById("subjects").textContent = (D.balance || []).length;
+const w = D.balance_window || {};
+document.getElementById("window").textContent = w.from ? `${w.from} to ${w.to}` : "";
+
+const rows = (D.report || []).map(r => `<tr>
+  <td class="num">${r.week_start}</td><td>${r.subject}</td>
+  <td class="num">${r.minutes}</td><td class="num">${r.week_total}</td></tr>`).join("");
+document.getElementById("report-rows").innerHTML = rows || `<tr><td colspan="4" class="empty">no sessions</td></tr>`;
+
+const bal = (D.balance || []).map(b => `<tr>
+  <td>${b.subject}</td><td class="num">${b.minutes}</td><td class="num">${b.share}%</td>
+  <td><div class="barwrap"><div class="bar" style="width:${b.share}%"></div></div></td></tr>`).join("");
+document.getElementById("balance-rows").innerHTML = bal || `<tr><td colspan="4" class="empty">no sessions in the window</td></tr>`;
+
+const neg = (D.neglected || []).map(n => `<tr>
+  <td>${n.subject}</td><td class="num">${n.last_day}</td>
+  <td class="num">${n.days_ago}</td><td class="num">${n.total_minutes}</td></tr>`).join("");
+document.getElementById("neglected-rows").innerHTML = neg || `<tr><td colspan="4" class="empty">nothing neglected right now</td></tr>`;
+</script>
+</body>
+</html>
