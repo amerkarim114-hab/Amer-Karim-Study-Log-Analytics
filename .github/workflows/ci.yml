@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show the tools we rely on
+        run: |
+          sqlite3 --version
+          sh --version 2>/dev/null || true
+          python3 --version
+
+      - name: Load the schema into a fresh database
+        run: |
+          rm -f /tmp/schema.db
+          sqlite3 /tmp/schema.db < schema.sql
+          sqlite3 /tmp/schema.db "SELECT name FROM sqlite_master WHERE type IN ('table','view') ORDER BY name;"
+
+      - name: Shell syntax check
+        run: |
+          sh -n bin/study-log
+          sh -n tests/run.sh
+          sh -n tools/gen_demo.sh
+
+      - name: ShellCheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          shellcheck --severity=error bin/study-log tests/run.sh tools/gen_demo.sh
+
+      - name: Test suite
+        run: sh tests/run.sh
+
+      - name: Build the demo data from a seeded database
+        run: sh tools/gen_demo.sh --out /tmp/demo_data.json --db /tmp/demo.db
+
+      - name: The demo data must be valid JSON with rows in it
+        run: |
+          python3 - <<'PY'
+          import json
+          d = json.load(open("/tmp/demo_data.json"))
+          assert d["report"], "report rows missing"
+          assert d["streak"]["current_streak"] >= 1, d["streak"]
+          assert sum(r["minutes"] for r in d["balance"]) > 0, d["balance"]
+          print("demo data ok:", len(d["report"]), "report rows,", len(d["balance"]), "subjects")
+          PY
+
+      - name: Every command answers
+        run: |
+          db=/tmp/smoke.db
+          rm -f "$db"
+          ./bin/study-log init "$db"
+          ./bin/study-log add "$db" 2026-12-05 physics 60 "smoke test"
+          ./bin/study-log add "$db" 2026-12-06 maths 30
+          ./bin/study-log report "$db" --as-of 2026-12-07
+          ./bin/study-log streak "$db" --as-of 2026-12-07
+          ./bin/study-log neglected "$db" --as-of 2026-12-07
+          ./bin/study-log balance "$db" --as-of 2026-12-07
+          ./bin/study-log top "$db"
+          ./bin/study-log check "$db" --as-of 2026-12-07
+          ./bin/study-log export "$db"
+          ./bin/study-log report "$db" --json --as-of 2026-12-07 | python3 -m json.tool > /dev/null
+          echo "smoke test ok"
