@@ -1,0 +1,118 @@
+{
+ "balance": [
+  {
+   "minutes": 255,
+   "share": 40.8,
+   "subject": "physics"
+  },
+  {
+   "minutes": 225,
+   "share": 36.0,
+   "subject": "maths"
+  },
+  {
+   "minutes": 85,
+   "share": 13.6,
+   "subject": "further-maths"
+  },
+  {
+   "minutes": 60,
+   "share": 9.6,
+   "subject": "chemistry"
+  }
+ ],
+ "balance_window": {
+  "from": "2026-12-01",
+  "to": "2026-12-14",
+  "total_minutes": 625
+ },
+ "neglected": [
+  {
+   "days_ago": 4,
+   "last_day": "2026-12-10",
+   "subject": "chemistry",
+   "total_minutes": 60
+  }
+ ],
+ "report": [
+  {
+   "minutes": 35,
+   "subject": "further-maths",
+   "week_start": "2026-12-12",
+   "week_total": 165
+  },
+  {
+   "minutes": 90,
+   "subject": "maths",
+   "week_start": "2026-12-12",
+   "week_total": 165
+  },
+  {
+   "minutes": 40,
+   "subject": "physics",
+   "week_start": "2026-12-12",
+   "week_total": 165
+  },
+  {
+   "minutes": 60,
+   "subject": "chemistry",
+   "week_start": "2026-12-05",
+   "week_total": 460
+  },
+  {
+   "minutes": 50,
+   "subject": "further-maths",
+   "week_start": "2026-12-05",
+   "week_total": 460
+  },
+  {
+   "minutes": 135,
+   "subject": "maths",
+   "week_start": "2026-12-05",
+   "week_total": 460
+  },
+  {
+   "minutes": 215,
+   "subject": "physics",
+   "week_start": "2026-12-05",
+   "week_total": 460
+  }
+ ],
+ "streak": {
+  "as_of": "2026-12-14",
+  "current_start": "2026-12-05",
+  "current_streak": 9,
+  "days_since_last": 1,
+  "last_day": "2026-12-13",
+  "longest_span": "2026-12-05..2026-12-13",
+  "longest_streak": 9,
+  "ok": true,
+  "study_days": 9
+ },
+ "top": [
+  {
+   "last_day": "2026-12-12",
+   "minutes": 255,
+   "sessions": 6,
+   "subject": "physics"
+  },
+  {
+   "last_day": "2026-12-13",
+   "minutes": 225,
+   "sessions": 5,
+   "subject": "maths"
+  },
+  {
+   "last_day": "2026-12-13",
+   "minutes": 85,
+   "sessions": 3,
+   "subject": "further-maths"
+  },
+  {
+   "last_day": "2026-12-10",
+   "minutes": 60,
+   "sessions": 2,
+   "subject": "chemistry"
+  }
+ ]
+}
