@@ -20,12 +20,12 @@ Every command takes `--json`. Exit codes: 0 fine, 1 a refused insert or a failed
 
 ## Install
 
-Needs `sqlite3` and a POSIX shell. Nothing else, no packages, no network.
+Needs `sqlite3` and a POSIX shell. Nothing else, no packages, no network. Call it as `sh bin/study-log`: GitHub's web editor does not keep the file's executable bit, so the examples here do not rely on it.
 
 ```sh
 git clone https://github.com/amerkarim114-hab/Amer-Karim-Study-Log-Analytics
 cd Amer-Karim-Study-Log-Analytics
-./bin/study-log init study.db
+sh bin/study-log init study.db
 ```
 
 Or load the schema yourself, which is all `init` does:
@@ -37,28 +37,28 @@ sqlite3 study.db < schema.sql
 ## Use
 
 ```sh
-$ ./bin/study-log add study.db 2026-12-05 physics 60 "electricity chapter"
+$ sh bin/study-log add study.db 2026-12-05 physics 60 "electricity chapter"
 logged 60 minutes of physics on 2026-12-05
 
-$ ./bin/study-log report study.db --as-of 2026-12-14
+$ sh bin/study-log report study.db --as-of 2026-12-14
 week         subject               minutes   week-total
 2026-12-12   maths                      50           50
 2026-12-05   further maths              30          135
 2026-12-05   physics                   105          135
 
-$ ./bin/study-log streak study.db --as-of 2026-12-14
+$ sh bin/study-log streak study.db --as-of 2026-12-14
 as of 2026-12-14
 last session      2026-12-12 (2 day(s) ago)
 current streak    1 day(s) since 2026-12-12
 longest streak    2 day(s)  2026-12-05..2026-12-06
 days with study   3
 
-$ ./bin/study-log neglected study.db --days 7 --as-of 2026-12-14
+$ sh bin/study-log neglected study.db --days 7 --as-of 2026-12-14
 subject              last-session days-ago  minutes
 further maths        2026-12-05          9       30
 physics              2026-12-06          8      105
 
-$ ./bin/study-log balance study.db --days 14 --as-of 2026-12-14
+$ sh bin/study-log balance study.db --days 14 --as-of 2026-12-14
 2026-12-01 to 2026-12-14
 subject               minutes   share
 physics                   105   56.8%
@@ -66,10 +66,10 @@ maths                      50   27.0%
 further maths              30   16.2%
 total                     185
 
-$ ./bin/study-log check study.db --as-of 2026-12-14
+$ sh bin/study-log check study.db --as-of 2026-12-14
 no problems in 4 session(s)
 
-$ ./bin/study-log streak study.db --json --as-of 2026-12-14
+$ sh bin/study-log streak study.db --json --as-of 2026-12-14
 {"ok":true,"as_of":"2026-12-14","last_day":"2026-12-12","days_since_last":2,"current_streak":1,"current_start":"2026-12-12","longest_streak":2,"longest_span":"2026-12-05..2026-12-06","study_days":3}
 ```
 
@@ -78,7 +78,7 @@ $ ./bin/study-log streak study.db --json --as-of 2026-12-14
 ### Importing
 
 ```sh
-$ ./bin/study-log import study.db my-log.csv
+$ sh bin/study-log import study.db my-log.csv
 imported 5 sessions, skipped 3
 ```
 
