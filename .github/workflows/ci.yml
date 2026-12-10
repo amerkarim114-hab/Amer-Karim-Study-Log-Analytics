@@ -55,15 +55,15 @@ jobs:
         run: |
           db=/tmp/smoke.db
           rm -f "$db"
-          ./bin/study-log init "$db"
-          ./bin/study-log add "$db" 2026-12-05 physics 60 "smoke test"
-          ./bin/study-log add "$db" 2026-12-06 maths 30
-          ./bin/study-log report "$db" --as-of 2026-12-07
-          ./bin/study-log streak "$db" --as-of 2026-12-07
-          ./bin/study-log neglected "$db" --as-of 2026-12-07
-          ./bin/study-log balance "$db" --as-of 2026-12-07
-          ./bin/study-log top "$db"
-          ./bin/study-log check "$db" --as-of 2026-12-07
-          ./bin/study-log export "$db"
-          ./bin/study-log report "$db" --json --as-of 2026-12-07 | python3 -m json.tool > /dev/null
+          sh bin/study-log init "$db"
+          sh bin/study-log add "$db" 2026-12-05 physics 60 "smoke test"
+          sh bin/study-log add "$db" 2026-12-06 maths 30
+          sh bin/study-log report "$db" --as-of 2026-12-07
+          sh bin/study-log streak "$db" --as-of 2026-12-07
+          sh bin/study-log neglected "$db" --as-of 2026-12-07
+          sh bin/study-log balance "$db" --as-of 2026-12-07
+          sh bin/study-log top "$db"
+          sh bin/study-log check "$db" --as-of 2026-12-07
+          sh bin/study-log export "$db"
+          sh bin/study-log report "$db" --json --as-of 2026-12-07 | python3 -m json.tool > /dev/null
           echo "smoke test ok"
