@@ -4,7 +4,9 @@
 #   sh tests/run.sh          from the repository root
 set -u
 cd "$(dirname "$0")/.." || exit 1
-TOOL=./bin/study-log
+# The tool is called through sh so the suite does not depend on the file's
+# executable bit surviving a copy (GitHub's web editor drops it).
+TOOL="sh bin/study-log"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
