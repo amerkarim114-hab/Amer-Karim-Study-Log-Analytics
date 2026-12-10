@@ -1,0 +1,395 @@
+#!/bin/sh
+# Amer Karim Study Log Analytics - query a study log held in SQLite.
+#
+#   study-log init    <db>
+#   study-log add     <db> <date> <subject> <minutes> [note]
+#   study-log import  <db> <file.csv>
+#   study-log report  <db> [--weeks N] [--as-of DATE]
+#   study-log streak  <db> [--as-of DATE]
+#   study-log neglected <db> [--days N] [--as-of DATE]
+#   study-log balance <db> [--days N] [--as-of DATE]
+#   study-log top     <db> [--limit N]
+#   study-log check   <db> [--as-of DATE]
+#   study-log export  <db>
+#
+# Add --json to any command for machine-readable output.
+# Exit codes: 0 fine, 1 data problem (check) or failed insert, 2 usage error.
+set -u
+
+PROG=$(basename "$0")
+JSON=0
+AS_OF=""
+WEEKS=6
+DAYS=7
+LIMIT=5
+MAX_DAYS=3650
+
+usage() {
+  cat <<'USAGE'
+usage: study-log <command> [arguments] [--json]
+
+  init <db>                                  create the schema
+  add <db> <date> <subject> <minutes> [note] add one session
+  import <db> <file.csv>                     rows of date,subject,minutes[,note]
+  report <db> [--weeks N]                    weekly totals per subject (weeks start Saturday)
+  streak <db>                                current and longest run of study days
+  neglected <db> [--days N]                  subjects with no session in the last N days
+  balance <db> [--days N]                    share of minutes per subject in a window
+  top <db> [--limit N]                       subjects by total minutes
+  check <db>                                 report data problems; exit 1 if any
+  export <db>                                every row as CSV
+
+  --as-of DATE   treat DATE as today (default: the real today)
+  --json         machine-readable output
+USAGE
+}
+
+die_usage() { usage >&2; exit 2; }
+die() { echo "$PROG: $*" >&2; exit 1; }
+
+# Escape a value for a single-quoted SQL literal.
+sql_escape() { printf '%s' "$1" | sed "s/'/''/g"; }
+
+# Escape a value for a JSON string.
+json_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/	/\\t/g'
+}
+
+command=${1:-}
+[ -n "$command" ] || die_usage
+shift || true
+
+case $command in
+  -h|--help|help) usage; exit 0 ;;
+esac
+
+# Pull the flags out of the argument list; what is left is positional.
+ARGS=""
+while [ $# -gt 0 ]; do
+  case $1 in
+    --json) JSON=1 ;;
+    --as-of) AS_OF=${2:?--as-of needs a date}; shift ;;
+    --as-of=*) AS_OF=${1#--as-of=} ;;
+    --weeks) WEEKS=${2:?--weeks needs a number}; shift ;;
+    --weeks=*) WEEKS=${1#--weeks=} ;;
+    --days) DAYS=${2:?--days needs a number}; shift ;;
+    --days=*) DAYS=${1#--days=} ;;
+    --limit) LIMIT=${2:?--limit needs a number}; shift ;;
+    --limit=*) LIMIT=${1#--limit=} ;;
+    --*) echo "$PROG: unknown option $1" >&2; die_usage ;;
+    *) ARGS="$ARGS$1
+" ;;
+  esac
+  shift
+done
+
+# Positional arguments, one per line, in ARGS.
+nth() { printf '%s' "$ARGS" | sed -n "${1}p"; }
+count_args() { printf '%s' "$ARGS" | grep -c . || true; }
+
+for n in "$WEEKS" "$DAYS" "$LIMIT"; do
+  case $n in ''|*[!0-9]*) echo "$PROG: expected a number, got '$n'" >&2; die_usage ;; esac
+done
+
+TMPDIR_IMPORT=$(mktemp -d) || die "cannot make a temp directory"
+trap 'rm -rf "$TMPDIR_IMPORT"' EXIT INT TERM
+
+DB=$(nth 1)
+[ -n "$DB" ] || die_usage
+
+today() {
+  if [ -n "$AS_OF" ]; then
+    printf '%s' "$AS_OF"
+  else
+    date +%F
+  fi
+}
+
+valid_date() {
+  # A real calendar date in ISO form, and nothing looser than that.
+  case $1 in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
+    *) return 1 ;;
+  esac
+  [ "$(date -d "$1" +%F 2>/dev/null)" = "$1" ]
+}
+
+valid_subject() {
+  [ -n "$1" ] || return 1
+  [ "${#1}" -le 40 ] || return 1
+  # Lowercase letters, digits, spaces and dashes only. tr is used rather than a
+  # bracket expression because a space inside one is easy to get wrong.
+  leftover=$(printf '%s' "$1" | tr -d 'a-z0-9 -')
+  [ -z "$leftover" ]
+}
+
+valid_minutes() {
+  case $1 in ''|*[!0-9]*) return 1 ;; esac
+  [ "$1" -ge 1 ] && [ "$1" -le 1440 ]
+}
+
+need_db() {
+  [ -f "$DB" ] || die "no database at $DB (run: $PROG init $DB)"
+}
+
+q() { sqlite3 -batch "$DB" "$1"; }
+
+add_row() {
+  # add_row <date> <subject> <minutes> <note>; prints 1 when it landed.
+  d=$1; s=$2; m=$3; note=${4:-}
+  valid_date "$d"   || { echo "$PROG: not a date: $d" >&2; return 1; }
+  valid_subject "$s" || { echo "$PROG: not a subject: $s (lowercase letters, digits, spaces, dashes)" >&2; return 1; }
+  valid_minutes "$m" || { echo "$PROG: minutes must be 1..1440: $m" >&2; return 1; }
+  if [ -n "$note" ]; then
+    n="'$(sql_escape "$note")'"
+  else
+    n="NULL"
+  fi
+  q "INSERT INTO study_log (day, subject, minutes, note) VALUES ('$(sql_escape "$d")','$(sql_escape "$s")',$m,$n);" >/dev/null || return 1
+  echo 1
+}
+
+case $command in
+  init)
+    need_schema="$(dirname "$0")/../schema.sql"
+    [ -f "$need_schema" ] || need_schema=schema.sql
+    [ -f "$need_schema" ] || die "cannot find schema.sql next to $PROG"
+    sqlite3 "$DB" < "$need_schema" || die "could not create the schema in $DB"
+    if [ "$JSON" = 1 ]; then
+      printf '{"ok":true,"database":"%s","schema":"study_log"}\n' "$(json_escape "$DB")"
+    else
+      echo "created $DB"
+    fi
+    ;;
+
+  add)
+    need_db
+    [ "$(count_args)" -ge 4 ] || die_usage
+    got=$(add_row "$(nth 2)" "$(nth 3)" "$(nth 4)" "$(nth 5)") || exit 1
+    if [ "$JSON" = 1 ]; then
+      printf '{"ok":true,"day":"%s","subject":"%s","minutes":%s}\n' \
+        "$(json_escape "$(nth 2)")" "$(json_escape "$(nth 3)")" "$(nth 4)"
+    else
+      echo "logged $(nth 4) minutes of $(nth 3) on $(nth 2)"
+    fi
+    ;;
+
+  import)
+    need_db
+    file=$(nth 2)
+    [ -n "$file" ] || die_usage
+    [ -f "$file" ] || die "no such file: $file"
+    # Read CSV properly: a quoted field may contain a comma, and "" inside a
+    # quoted field is a literal quote. Convert to tab separated lines first so
+    # the shell can split on a character that never appears in the data.
+    tsv="$TMPDIR_IMPORT/rows.tsv"
+    awk '
+      BEGIN { TAB = "\t" }
+      {
+        line = $0; n = length(line); cur = ""; inq = 0
+        for (i = 1; i <= n; i++) {
+          c = substr(line, i, 1)
+          if (inq) {
+            if (c == "\"") {
+              if (substr(line, i + 1, 1) == "\"") { cur = cur "\""; i++ } else { inq = 0 }
+            } else { cur = cur c }
+          } else if (c == "\"") { inq = 1 }
+          else if (c == ",") { printf "%s%s", cur, TAB; cur = "" }
+          else { cur = cur c }
+        }
+        printf "%s\n", cur
+      }
+    ' "$file" > "$tsv"
+    ok=0; skipped=0; lineno=0
+    while IFS="$(printf '\t')" read -r d s m note || [ -n "$d" ]; do
+      lineno=$((lineno + 1))
+      case $d in ''|\#*) continue ;; esac
+      if [ "$lineno" = 1 ] && [ "$d" = "date" ]; then continue; fi
+      m=$(printf '%s' "$m" | tr -d ' \r')
+      # Keep the spaces inside a subject ("further maths"), trim the ends only.
+      s=$(printf '%s' "$s" | tr -d '\r' | sed 's/^ *//; s/ *$//' | tr 'A-Z' 'a-z')
+      d=$(printf '%s' "$d" | tr -d ' \r')
+      note=$(printf '%s' "${note:-}" | tr -d '\r')
+      if add_row "$d" "$s" "$m" "$note" >/dev/null 2>&1; then
+        ok=$((ok + 1))
+      else
+        skipped=$((skipped + 1))
+        echo "$PROG: skipped line $lineno: $d,$s,$m" >&2
+      fi
+    done < "$tsv"
+    if [ "$JSON" = 1 ]; then
+      printf '{"ok":true,"imported":%d,"skipped":%d}\n' "$ok" "$skipped"
+    else
+      echo "imported $ok sessions, skipped $skipped"
+    fi
+    [ "$skipped" -eq 0 ] || exit 1
+    ;;
+
+  report)
+    need_db
+    ref=$(today)
+    sql="WITH weeks AS (
+           SELECT DISTINCT date(day, '-' || ((CAST(strftime('%w', day) AS INTEGER) + 1) % 7) || ' days') AS week_start
+           FROM study_log
+           WHERE day <= '$ref'
+         ), ranked AS (
+           SELECT week_start, row_number() OVER (ORDER BY week_start DESC) AS rn FROM weeks
+         ), window_weeks AS (SELECT week_start FROM ranked WHERE rn <= $WEEKS)
+         SELECT w.week_start, w.subject, w.minutes, t.total
+         FROM week_totals w
+         JOIN window_weeks ww ON ww.week_start = w.week_start
+         JOIN (SELECT week_start, SUM(minutes) AS total FROM week_totals GROUP BY week_start) t
+           ON t.week_start = w.week_start
+         ORDER BY w.week_start DESC, w.subject;"
+    if [ "$JSON" = 1 ]; then
+      rows=$(q "$sql" | awk -F'|' '{printf "%s{\"week_start\":\"%s\",\"subject\":\"%s\",\"minutes\":%d,\"week_total\":%d}", (NR>1?",":""), $1, $2, $3, $4}')
+      printf '{"ok":true,"weeks":%d,"rows":[%s]}\n' "$WEEKS" "$rows"
+    else
+      printf '%-12s %-20s %8s %12s\n' week subject minutes week-total
+      q "$sql" | awk -F'|' '{printf "%-12s %-20s %8d %12d\n", $1, $2, $3, $4}'
+    fi
+    ;;
+
+  streak)
+    need_db
+    ref=$(today)
+    sql="WITH d AS (SELECT DISTINCT day FROM study_log WHERE day <= '$ref'),
+              g AS (SELECT day, date(day, '-' || row_number() OVER (ORDER BY day) || ' days') AS grp FROM d),
+              runs AS (SELECT grp, COUNT(*) AS len, MIN(day) AS start_day, MAX(day) AS end_day FROM g GROUP BY grp)
+         SELECT
+           (SELECT len FROM runs WHERE end_day = (SELECT MAX(day) FROM d)),
+           (SELECT start_day FROM runs WHERE end_day = (SELECT MAX(day) FROM d)),
+           (SELECT MAX(day) FROM d),
+           (SELECT len FROM runs ORDER BY len DESC, end_day DESC LIMIT 1),
+           (SELECT start_day || '..' || end_day FROM runs ORDER BY len DESC, end_day DESC LIMIT 1),
+           (SELECT COUNT(*) FROM d);"
+    line=$(q "$sql")
+    [ -n "$line" ] || die "no sessions on or before $ref"
+    cur_len=$(printf '%s' "$line" | cut -d'|' -f1)
+    cur_start=$(printf '%s' "$line" | cut -d'|' -f2)
+    last_day=$(printf '%s' "$line" | cut -d'|' -f3)
+    best_len=$(printf '%s' "$line" | cut -d'|' -f4)
+    best_span=$(printf '%s' "$line" | cut -d'|' -f5)
+    days_total=$(printf '%s' "$line" | cut -d'|' -f6)
+    gap=$(q "SELECT CAST(julianday('$ref') - julianday('$last_day') AS INTEGER);")
+    if [ "$JSON" = 1 ]; then
+      printf '{"ok":true,"as_of":"%s","last_day":"%s","days_since_last":%s,"current_streak":%s,"current_start":"%s","longest_streak":%s,"longest_span":"%s","study_days":%s}\n' \
+        "$ref" "$last_day" "${gap:-0}" "${cur_len:-0}" "${cur_start:-}" "${best_len:-0}" "$best_span" "$days_total"
+    else
+      echo "as of $ref"
+      printf 'last session      %s (%s day(s) ago)\n' "$last_day" "${gap:-0}"
+      printf 'current streak    %s day(s)%s\n' "${cur_len:-0}" "$([ -n "$cur_start" ] && echo " since $cur_start")"
+      printf 'longest streak    %s day(s)  %s\n' "${best_len:-0}" "$best_span"
+      printf 'days with study   %s\n' "$days_total"
+    fi
+    ;;
+
+  neglected)
+    need_db
+    ref=$(today)
+    sql="SELECT subject, last_day, CAST(julianday('$ref') - julianday(last_day) AS INTEGER) AS days_ago, minutes
+         FROM subject_totals
+         WHERE julianday('$ref') - julianday(last_day) >= $DAYS
+         ORDER BY days_ago DESC, subject;"
+    if [ "$JSON" = 1 ]; then
+      rows=$(q "$sql" | awk -F'|' '{printf "%s{\"subject\":\"%s\",\"last_day\":\"%s\",\"days_ago\":%d,\"total_minutes\":%d}", (NR>1?",":""), $1, $2, $3, $4}')
+      printf '{"ok":true,"as_of":"%s","days":%d,"rows":[%s]}\n' "$ref" "$DAYS" "$rows"
+    else
+      out=$(q "$sql")
+      if [ -z "$out" ]; then
+        echo "nothing neglected: every subject was studied in the last $DAYS days"
+      else
+        printf '%-20s %-12s %8s %8s\n' subject last-session days-ago minutes
+        printf '%s\n' "$out" | awk -F'|' '{printf "%-20s %-12s %8d %8d\n", $1, $2, $3, $4}'
+      fi
+    fi
+    ;;
+
+  balance)
+    need_db
+    ref=$(today)
+    from=$(q "SELECT date('$ref', '-$((DAYS - 1)) days');")
+    sql="WITH w AS (
+           SELECT subject, SUM(minutes) AS minutes FROM study_log
+           WHERE day BETWEEN '$from' AND '$ref' GROUP BY subject
+         ), t AS (SELECT COALESCE(SUM(minutes),0) AS total FROM w)
+         SELECT w.subject, w.minutes, t.total,
+                CASE WHEN t.total > 0 THEN ROUND(100.0 * w.minutes / t.total, 1) ELSE 0 END AS pct
+         FROM w, t ORDER BY w.minutes DESC, w.subject;"
+    if [ "$JSON" = 1 ]; then
+      rows=$(q "$sql" | awk -F'|' '{printf "%s{\"subject\":\"%s\",\"minutes\":%d,\"share\":%s}", (NR>1?",":""), $1, $2, $4}')
+      total=$(q "SELECT COALESCE(SUM(minutes),0) FROM study_log WHERE day BETWEEN '$from' AND '$ref';")
+      printf '{"ok":true,"from":"%s","to":"%s","total_minutes":%s,"rows":[%s]}\n' "$from" "$ref" "$total" "$rows"
+    else
+      echo "$from to $ref"
+      printf '%-20s %8s %7s\n' subject minutes share
+      q "$sql" | awk -F'|' '{printf "%-20s %8d %6s%%\n", $1, $2, $4}'
+      q "SELECT 'total', COALESCE(SUM(minutes),0) FROM study_log WHERE day BETWEEN '$from' AND '$ref';" |
+        awk -F'|' '{printf "%-20s %8d\n", $1, $2}'
+    fi
+    ;;
+
+  top)
+    need_db
+    sql="SELECT subject, minutes, sessions, last_day FROM subject_totals ORDER BY minutes DESC, subject LIMIT $LIMIT;"
+    if [ "$JSON" = 1 ]; then
+      rows=$(q "$sql" | awk -F'|' '{printf "%s{\"subject\":\"%s\",\"minutes\":%d,\"sessions\":%d,\"last_day\":\"%s\"}", (NR>1?",":""), $1, $2, $3, $4}')
+      printf '{"ok":true,"limit":%d,"rows":[%s]}\n' "$LIMIT" "$rows"
+    else
+      printf '%-20s %8s %9s %12s\n' subject minutes sessions last-session
+      q "$sql" | awk -F'|' '{printf "%-20s %8d %9d %12s\n", $1, $2, $3, $4}'
+    fi
+    ;;
+
+  check)
+    need_db
+    ref=$(today)
+    problems=0
+    # With --json the payload is the only thing on stdout, so problem lines go
+    # to stderr instead.
+    if [ "$JSON" = 1 ]; then
+      show() { printf '%s\n' "$1" >&2; }
+    else
+      show() { printf '%s\n' "$1"; }
+    fi
+    emit() { show "$1"; problems=$((problems + 1)); }
+    report_rows() { # report_rows <text> <count>
+      [ -n "$1" ] || return 0
+      show "$1"
+      problems=$((problems + $2))
+    }
+    out=$(q "SELECT 'bad minutes ' || day || ' ' || subject || ' ' || minutes FROM study_log WHERE minutes < 1 OR minutes > 1440;")
+    report_rows "$out" "$(printf '%s' "$out" | grep -c . || true)"
+    out=$(q "SELECT 'bad date ' || day FROM study_log WHERE day NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]';")
+    report_rows "$out" "$(printf '%s' "$out" | grep -c . || true)"
+    out=$(q "SELECT 'future date ' || day || ' ' || subject FROM study_log WHERE day > '$ref';")
+    report_rows "$out" "$(printf '%s' "$out" | grep -c . || true)"
+    out=$(q "SELECT 'duplicate session ' || day || ' ' || subject || ' x' || n FROM (SELECT day, subject, COUNT(*) AS n FROM study_log GROUP BY day, subject HAVING COUNT(*) > 1);")
+    report_rows "$out" "$(printf '%s' "$out" | grep -c . || true)"
+    out=$(q "SELECT 'over 24h in a day ' || day || ' ' || total FROM (SELECT day, SUM(minutes) AS total FROM study_log GROUP BY day HAVING SUM(minutes) > 1440);")
+    report_rows "$out" "$(printf '%s' "$out" | grep -c . || true)"
+    out=$(q "SELECT 'untidy subject ' || subject FROM study_log WHERE subject <> lower(trim(subject)) OR subject LIKE '%  %';")
+    report_rows "$out" "$(printf '%s' "$out" | grep -c . || true)"
+    rows=$(q "SELECT COUNT(*) FROM study_log;")
+    if [ "$JSON" = 1 ]; then
+      printf '{"ok":%s,"rows":%s,"problems":%d}\n' "$([ "$problems" -eq 0 ] && echo true || echo false)" "${rows:-0}" "$problems"
+    else
+      if [ "$problems" -eq 0 ]; then
+        echo "no problems in $rows session(s)"
+      else
+        echo "$problems problem(s) in $rows session(s)"
+      fi
+    fi
+    [ "$problems" -eq 0 ] || exit 1
+    ;;
+
+  export)
+    need_db
+    sqlite3 -csv "$DB" "SELECT day, subject, minutes, COALESCE(note,'') FROM study_log ORDER BY day, subject;"
+    ;;
+
+  *)
+    echo "$PROG: unknown command $command" >&2
+    die_usage
+    ;;
+esac
