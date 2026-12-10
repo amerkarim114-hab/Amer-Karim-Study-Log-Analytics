@@ -9,7 +9,7 @@
 #   sh tools/gen_demo.sh [--out demo_data.json] [--db /tmp/demo.db]
 set -eu
 cd "$(dirname "$0")/.." || exit 1
-TOOL=./bin/study-log
+TOOL="sh ./bin/study-log"
 OUT=demo_data.json
 DB=$(mktemp -d)/demo.db
 
@@ -25,7 +25,7 @@ while [ $# -gt 0 ]; do
 done
 
 rm -f "$DB"
-"$TOOL" init "$DB" >/dev/null
+$TOOL init "$DB" >/dev/null
 
 # Two weeks of a real-ish log: physics and maths heavy, chemistry neglected.
 for row in \
@@ -40,14 +40,14 @@ for row in \
   "2026-12-13 further-maths 35" "2026-12-13 maths 30"
 do
   set -- $row
-  "$TOOL" add "$DB" "$1" "$2" "$3" >/dev/null
+  $TOOL add "$DB" "$1" "$2" "$3" >/dev/null
 done
 
-report=$("$TOOL" report "$DB" --weeks 4 --as-of 2026-12-14 --json)
-streak=$("$TOOL" streak "$DB" --as-of 2026-12-14 --json)
-neglected=$("$TOOL" neglected "$DB" --days 3 --as-of 2026-12-14 --json)
-balance=$("$TOOL" balance "$DB" --days 14 --as-of 2026-12-14 --json)
-top=$("$TOOL" top "$DB" --limit 5 --json)
+report=$($TOOL report "$DB" --weeks 4 --as-of 2026-12-14 --json)
+streak=$($TOOL streak "$DB" --as-of 2026-12-14 --json)
+neglected=$($TOOL neglected "$DB" --days 3 --as-of 2026-12-14 --json)
+balance=$($TOOL balance "$DB" --days 14 --as-of 2026-12-14 --json)
+top=$($TOOL top "$DB" --limit 5 --json)
 
 python3 - "$OUT" <<PY
 import json, sys
